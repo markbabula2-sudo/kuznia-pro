@@ -101,4 +101,24 @@ export class BookingsService {
     if (!rowCount) throw new NotFoundException('Активний запис не знайдено')
     return { ok: true }
   }
+
+  async listUpcomingByTelegram(telegramId: number) {
+    const { rows } = await this.pool.query(
+      `SELECT b.id, to_char(b.starts_at AT TIME ZONE $2, 'DD.MM HH24:MI') AS at, m.name AS master, s.name AS service
+       FROM bookings b JOIN masters m ON m.id = b.master_id JOIN services s ON s.id = b.service_id
+       WHERE b.telegram_id = $1 AND b.status = 'booked' AND b.starts_at > now()
+       ORDER BY b.starts_at LIMIT 10`,
+      [telegramId, this.tz]
+    )
+    return rows as { id: number; at: string; master: string; service: string }[]
+  }
+
+  /** Клієнт може скасувати лише власний майбутній запис. */
+  async cancelOwn(id: number, telegramId: number) {
+    const { rowCount } = await this.pool.query(
+      "UPDATE bookings SET status = 'cancelled' WHERE id = $1 AND telegram_id = $2 AND status = 'booked' AND starts_at > now()",
+      [id, telegramId]
+    )
+    return !!rowCount
+  }
 }

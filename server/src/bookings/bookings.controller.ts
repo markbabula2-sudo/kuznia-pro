@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query, UseGuards } from '@nestjs/common'
 import { Throttle } from '@nestjs/throttler'
 import { Type } from 'class-transformer'
-import { IsInt, IsOptional, IsString, Length, Matches, Min } from 'class-validator'
+import { IsInt, IsString, Length, Matches, Min } from 'class-validator'
 import { AuthGuard } from '../auth/auth.guard'
 import { BookingsService } from './bookings.service'
 
@@ -19,7 +19,6 @@ class CreateBookingDto {
   @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) time: string
   @IsString() @Length(2, 60) clientName: string
   @Matches(/^\+?[0-9\s()-]{7,20}$/) clientPhone: string
-  @IsOptional() @IsInt() telegramId?: number
 }
 class DateQueryDto {
   @Matches(DATE) date: string
