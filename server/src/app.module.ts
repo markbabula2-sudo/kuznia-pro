@@ -3,6 +3,7 @@ import { APP_GUARD } from '@nestjs/core'
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler'
 import { Pool } from 'pg'
 import { AuthModule } from './auth/auth.module'
+import { BotModule } from './bot/bot.module'
 import { BookingsModule } from './bookings/bookings.module'
 import { CatalogModule } from './catalog/catalog.module'
 import { DbModule, PG } from './db/db.module'
@@ -19,7 +20,7 @@ class HealthController {
 }
 
 @Module({
-  imports: [ThrottlerModule.forRoot([{ ttl: 60000, limit: 60 }]), DbModule, AuthModule, CatalogModule, BookingsModule],
+  imports: [ThrottlerModule.forRoot([{ ttl: 60000, limit: 60 }]), DbModule, AuthModule, CatalogModule, BookingsModule, BotModule],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
