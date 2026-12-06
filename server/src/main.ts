@@ -11,6 +11,7 @@ async function bootstrap() {
     throw new Error('JWT_SECRET має бути заданий і містити мінімум 32 символи')
   }
   const app = await NestFactory.create<NestExpressApplication>(AppModule)
+  app.enableShutdownHooks()
   app.set('trust proxy', 1)
   app.setGlobalPrefix('api')
   app.use(helmet())
