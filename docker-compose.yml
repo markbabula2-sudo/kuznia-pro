@@ -1,0 +1,45 @@
+# Запуск усього проєкту локально: docker compose up --build
+# Панель: http://localhost:8080 (API доступний лише всередині мережі Docker)
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: kuznia
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?задай POSTGRES_PASSWORD у файлі .env}
+      POSTGRES_DB: kuznia
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kuznia -d kuznia"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: ./server
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development # HTTP на localhost; у деплої з HTTPS використовується production
+      PORT: 3000
+      DATABASE_URL: postgresql://kuznia:${POSTGRES_PASSWORD}@db:5432/kuznia
+      DATABASE_SSL: "false"
+      JWT_SECRET: ${JWT_SECRET:?задай JWT_SECRET (мінімум 32 символи)}
+      CLIENT_URL: http://localhost:8080
+      SHOP_TIMEZONE: Europe/Kyiv
+      OWNER_EMAIL: ${OWNER_EMAIL:?задай OWNER_EMAIL}
+      OWNER_PASSWORD: ${OWNER_PASSWORD:?задай OWNER_PASSWORD}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      OWNER_TELEGRAM_ID: ${OWNER_TELEGRAM_ID:-}
+      CRON_SECRET: ${CRON_SECRET:-change-me}
+
+  web:
+    build: ./client
+    depends_on:
+      - api
+    ports:
+      - "8080:80"
+
+volumes:
+  pgdata:

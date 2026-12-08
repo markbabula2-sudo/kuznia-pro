@@ -1,43 +1,107 @@
 # Кузня Pro
 
-Telegram-бот і CRM-панель для барбершопу. Клієнти записуються в боті, власник керує розкладом, майстрами та статистикою у вебпанелі.
+[![CI](https://github.com/markbabula2-sudo/kuznia-pro/actions/workflows/ci.yml/badge.svg)](https://github.com/markbabula2-sudo/kuznia-pro/actions/workflows/ci.yml)
 
-> Статус: у розробці. Готові бекенд (етап 1) і Telegram-бот (етап 2).
+Система запису для барбершопу: клієнти записуються в Telegram-боті, власник керує розкладом, майстрами, послугами й дивиться статистику у вебпанелі.
 
-## Що вже працює
-- Розрахунок вільних слотів з урахуванням тривалості послуги, графіка майстра й чужих записів
-- Захист від подвійного бронювання на рівні бази (PostgreSQL exclusion constraint) і перевірка слота на рівні сервісу
-- Авторизація власника: bcrypt, JWT в httpOnly-куці, обмеження частоти запитів
-- Валідація всіх вхідних даних, helmet, параметризовані SQL-запити
-- Міграції бази, сід демо-даних, юніт-тести логіки слотів
+**Демо панелі:** _додай посилання після деплою_ · **Бот:** _додай @username_
 
-## Стек
-TypeScript, NestJS, PostgreSQL, Jest
+![Огляд](docs/dashboard.png)
 
-## Дорожня карта
-- [x] Етап 1: бекенд, міграції, авторизація, розрахунок слотів
-- [x] Етап 2: Telegram-бот
-- [ ] Етап 3: панель власника (React)
-- [ ] Етап 4: Docker Compose, CI, деплой
+| Telegram-бот | Записи | Каталог |
+|---|---|---|
+| ![Бот](docs/bot.png) | ![Записи](docs/bookings.png) | ![Каталог](docs/catalog.png) |
 
-## Запуск
-```bash
-cd server
-cp .env.example .env     # заповни DATABASE_URL, JWT_SECRET, OWNER_EMAIL, OWNER_PASSWORD
-npm install
-npm run migrate          # створює таблиці
-npm run seed             # власник + демо-майстри й послуги
-npm run start:dev        # http://localhost:3000/api/health
-npm test                 # юніт-тести
+## Можливості
+- **Бот:** послуга, майстер, дата, вільний час, підтвердження; `/my` показує записи й дозволяє скасувати лише власні; нагадування за добу й за годину
+- **Панель власника:** вхід, огляд (виручка, візити, скасування, графік записів, виручка по майстрах, топ послуг), записи за день, каталог (послуги, майстри, графіки роботи), клієнти з пошуком
+- **Сповіщення власнику** в Telegram про нові записи й скасування
+
+## Архітектура
+```mermaid
+flowchart LR
+  C["Клієнт у Telegram"] -->|webhook| API
+  O["Власник"] --> W["Панель React, Vercel"]
+  W -->|"/api через проксі"| API["NestJS API, Render"]
+  API --> DB[("PostgreSQL, Neon")]
+  API -->|сповіщення| T["Telegram Bot API"]
+  CR["Планувальник"] -->|"POST /api/internal/reminders/run"| API
 ```
 
-## Telegram-бот
-Запис кнопками: послуга, майстер, дата, вільний час, підтвердження. `/my` показує майбутні записи й дозволяє скасувати лише власні.
-- Номер телефону береться кнопкою «Поділитися контактом» (перевіряється, що контакт належить тому, хто пише)
-- Той самий розрахунок слотів і захист від подвійного запису, що й в API
-- Власник отримує сповіщення про нові записи й скасування
-- Нагадування за добу й за годину: `POST /api/internal/reminders/run` із заголовком `x-cron-secret`, викликається зовнішнім планувальником
-- Локально бот працює через polling, на сервері через вебхук із секретним заголовком (`BOT_MODE=webhook`)
+## Схема бази даних
+```mermaid
+erDiagram
+  MASTERS ||--o{ WORKING_HOURS : "має графік"
+  MASTERS ||--o{ BOOKINGS : обслуговує
+  SERVICES ||--o{ BOOKINGS : "обрана в"
+  MASTERS { int id PK
+    text name
+    bool active }
+  SERVICES { int id PK
+    text name
+    int duration_min
+    int price_cents
+    bool active }
+  WORKING_HOURS { int master_id FK
+    smallint weekday
+    time start_time
+    time end_time }
+  BOOKINGS { int id PK
+    int master_id FK
+    int service_id FK
+    timestamptz starts_at
+    timestamptz ends_at
+    int price_cents
+    text status
+    bigint telegram_id }
+  TG_CLIENTS { bigint telegram_id PK
+    text name
+    text phone }
+  USERS { int id PK
+    text email
+    text role }
+```
+
+## Ключові рішення
+- **Подвійне бронювання неможливе:** слоти рахує чиста функція `computeSlots` (покрита тестами), а остаточний захист від гонки дає `EXCLUDE USING gist` у PostgreSQL. Два одночасні запити на той самий час: другий отримає `409`.
+- **Ціна фіксується в записі** (`bookings.price_cents`), тому зміна прайсу не псує історичну виручку.
+- **Нагадування без дублів:** прапорець ставиться в тому ж SQL-запиті, що вибирає записи (`FOR UPDATE SKIP LOCKED`), два одночасні виклики не надішлють повідомлення двічі.
+- **Безпека:** публічної реєстрації немає (власник створюється сідом); bcrypt; JWT лише в httpOnly-куці; rate limit; валідація всіх входів (class-validator, whitelist); параметризовані SQL-запити; helmet; секретний заголовок вебхука Telegram і секрет для планувальника (порівняння за сталий час); номер телефону береться лише з власного контакту користувача.
+- **Часові зони:** час зберігається як `timestamptz`, розклад рахується в `SHOP_TIMEZONE`.
+
+## Стек
+TypeScript, NestJS, PostgreSQL (Neon), grammY, React, Vite, Tailwind CSS, Jest, Docker, GitHub Actions, Render, Vercel
+
+## Локальний запуск
+```bash
+# сервер
+cd server
+cp .env.example .env     # заповни значення
+npm install
+npm run migrate
+npm run seed             # власник і демо-дані
+npm run start:dev
+npm test
+
+# панель (другий термінал)
+cd client
+npm install
+npm run dev              # http://localhost:5173
+```
+
+### Через Docker
+```bash
+cp .env.example .env     # заповни значення
+docker compose up --build
+docker compose exec api node dist/db/seed.js
+# панель: http://localhost:8080
+```
+
+## Деплой
+- **API і бот:** Render (Root Directory `server`; Build: `npm install --include=dev && npm run build`; Start: `npm run migrate:prod && npm start`; `BOT_MODE=webhook`)
+- **Панель:** Vercel (Root Directory `client`); у `client/vercel.json` запити `/api` проксуються на API, тому cookie входу працює без CORS-складнощів
+- **База:** Neon
+- **Нагадування:** зовнішній планувальник викликає `POST /api/internal/reminders/run` із заголовком `x-cron-secret` кожні 5-10 хвилин
 
 ## API
 | Метод | Шлях | Доступ | Опис |
@@ -48,12 +112,18 @@ npm test                 # юніт-тести
 | POST | `/api/bookings` | публічно | Створити запис |
 | POST | `/api/auth/login`, `/api/auth/logout` | публічно | Вхід і вихід |
 | GET | `/api/auth/me` | власник | Поточний користувач |
-| POST | `/api/services`, `/api/masters` | власник | Додати послугу чи майстра |
-| PUT | `/api/masters/:id/hours` | власник | Графік роботи майстра |
 | GET | `/api/bookings?date=` | власник | Записи за день |
 | PATCH | `/api/bookings/:id/cancel` | власник | Скасувати запис |
+| GET | `/api/admin/stats?days=7\|30\|90` | власник | Статистика |
+| GET | `/api/admin/clients`, `/masters`, `/services` | власник | Списки для панелі |
+| PATCH | `/api/admin/masters/:id`, `/services/:id` | власник | Редагування |
+| POST | `/api/services`, `/api/masters` | власник | Додати |
+| PUT | `/api/masters/:id/hours` | власник | Графік роботи |
+| POST | `/api/telegram/webhook` | Telegram | Вебхук (секретний заголовок) |
+| POST | `/api/internal/reminders/run` | планувальник | Нагадування (секретний заголовок) |
 
-## Архітектурні рішення
-- **Подвійне бронювання:** слоти рахуються в застосунку (чиста функція `computeSlots`, покрита тестами), а остаточний захист від гонки забезпечує `EXCLUDE USING gist` у PostgreSQL. Два одночасні запити на той самий час: другий отримає `409`.
-- **Часові зони:** час зберігається як `timestamptz`, розклад рахується в `SHOP_TIMEZONE`.
-- **Безпека:** публічної реєстрації немає, власник створюється сідом; токен лише в httpOnly-куці; секрет JWT мінімум 32 символи.
+## Обмеження
+- Одна точка (один барбершоп), без онлайн-оплати
+- Незавершений вибір у боті зберігається в памʼяті процесу й губиться при перезапуску (клієнт просто обирає знову)
+- Нагадування надсилаються не більше одного разу: прапорець ставиться до відправки
+- На безкоштовних планах Render і Neon сервіси можуть «засинати», і перший запит після простою повільніший

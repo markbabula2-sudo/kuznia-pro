@@ -64,16 +64,15 @@ export class BookingsService {
   async create(b: NewBooking) {
     const { slots } = await this.availability(b.date, b.serviceId, b.masterId)
     if (!slots.includes(b.time)) throw new ConflictException('Цей час недоступний')
-    const dur = (await this.pool.query('SELECT duration_min FROM services WHERE id = $1', [b.serviceId])).rows[0]
-      .duration_min
+    const svcRow = (await this.pool.query('SELECT duration_min, price_cents FROM services WHERE id = $1', [b.serviceId])).rows[0]
     try {
       const { rows } = await this.pool.query(
-        `INSERT INTO bookings (master_id, service_id, client_name, client_phone, telegram_id, starts_at, ends_at)
+        `INSERT INTO bookings (master_id, service_id, client_name, client_phone, telegram_id, starts_at, ends_at, price_cents)
          VALUES ($1,$2,$3,$4,$5,
                  ($6::date + $7::time) AT TIME ZONE $8,
-                 ($6::date + $7::time) AT TIME ZONE $8 + make_interval(mins => $9::int))
+                 ($6::date + $7::time) AT TIME ZONE $8 + make_interval(mins => $9::int), $10)
          RETURNING id, starts_at AS "startsAt", ends_at AS "endsAt"`,
-        [b.masterId, b.serviceId, b.clientName.trim(), b.clientPhone.trim(), b.telegramId ?? null, b.date, b.time, this.tz, dur]
+        [b.masterId, b.serviceId, b.clientName.trim(), b.clientPhone.trim(), b.telegramId ?? null, b.date, b.time, this.tz, svcRow.duration_min, svcRow.price_cents]
       )
       return rows[0]
     } catch (e: any) {
